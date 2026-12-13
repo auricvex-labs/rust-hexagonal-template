@@ -43,7 +43,7 @@ seeded entries under `Unreleased` in `CHANGELOG.md` — they describe
 the template, not your project.
 
 ```bash
-git clone https://github.com/auricvex/rust-hexagonal-template.git
+git clone https://github.com/auricvex-labs/rust-hexagonal-template.git
 cd rust-hexagonal-template
 
 just setup        # toolchains, clippy, sea-orm-cli
