@@ -1,0 +1,87 @@
+# Development stack for the `fullstack` binary: PostgreSQL (the outgoing
+# seaorm-postgres adapter's dev database) plus the app with rebuild-on-save.
+#
+# Start everything:      docker compose -f docker/fullstack/dev.compose.yml up --build
+# Database only (app on host):
+#                        docker compose -f docker/fullstack/dev.compose.yml up -d postgres
+# then run the binary on the host with
+#   DATABASE_URL=postgres://fullstack:fullstack@localhost:5432/fullstack
+# Tear down (also drops the DB volume):
+#                        docker compose -f docker/fullstack/dev.compose.yml down -v
+
+name: fullstack
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      # Dev-only credentials; replace when copying this folder for a new binary.
+      POSTGRES_USER: fullstack
+      POSTGRES_PASSWORD: fullstack
+      POSTGRES_DB: fullstack
+    ports:
+      - "5432:5432"
+    volumes:
+      # postgres 18+ stores data in a major-version subdirectory under
+      # /var/lib/postgresql, so the volume mounts there — not at .../data.
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fullstack -d fullstack"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build:
+      context: ../..
+      dockerfile: docker/fullstack/Dockerfile
+      target: dev
+    restart: unless-stopped
+    # Reap child processes (cargo-watch spawns cargo run, which spawns the
+    # binary) instead of letting them pile up as zombies under PID 1.
+    init: true
+    environment:
+      RUST_LOG: debug
+      # Host is the postgres service name; same credentials as above.
+      DATABASE_URL: postgres://fullstack:fullstack@postgres:5432/fullstack
+    ports:
+      # Keep in sync with the incoming adapter's bind port and EXPOSE in the
+      # Dockerfile.
+      - "8080:8080"
+    volumes:
+      # Repository at /app; the layers below shadow target/ and the cargo
+      # registry so container (linux) and host artifacts never mix and build
+      # caches survive container recreation.
+      - ../..:/app
+      - cargo-target:/app/target
+      - cargo-registry:/usr/local/cargo/registry
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    # Vite dev server for web/, proxying /api and /health to the app
+    # service (API_PROXY_TARGET). Source is the same bind mount; a
+    # named volume shadows node_modules so container and host installs
+    # never mix. In dev the frontend is served by Vite (or read from
+    # web/dist by the debug binary); embedding happens in release.
+    image: oven/bun:1.4.5
+    restart: unless-stopped
+    working_dir: /app/web
+    command: sh -c "bun install --frozen-lockfile && bun run dev"
+    environment:
+      API_PROXY_TARGET: http://app:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../..:/app
+      - web-node-modules:/app/web/node_modules
+    depends_on:
+      - app
+
+volumes:
+  postgres-data:
+  cargo-target:
+  cargo-registry:
+  web-node-modules:

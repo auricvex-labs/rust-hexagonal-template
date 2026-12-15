@@ -12,6 +12,13 @@
 # MIT/Apache-2.0 option satisfies it — LGPL itself is NOT allowed); an AND
 # expression requires every term to be allowed (e.g. unicode-ident is
 # "(MIT OR Apache-2.0) AND Unicode-3.0", so Unicode-3.0 must be listed).
+# MPL-2.0 is listed for exactly one transitive crate: option-ext (via
+# dirs/shellexpand), pulled in at build time only by rust-embed's
+# interpolate-folder-path feature for the fullstack adapter. It is
+# file-level weak copyleft on an unmodified dependency, never linked
+# into the shipped binary's own code; anything beyond that use should
+# be re-argued here before relying on this entry.
+#
 # Every license below is used by at least one crate in the dependency graph
 # cargo-deny actually checks. Deliberately NOT listed: BSD-2-Clause and
 # CC0-1.0. They appear in Cargo.lock metadata (zerocopy is "BSD-2-Clause OR
@@ -33,6 +40,7 @@ allow = [
     "CDLA-Permissive-2.0",
     "ISC",
     "MIT",
+    "MPL-2.0",
     "Unicode-3.0",
     "Unlicense",
     "Zlib",

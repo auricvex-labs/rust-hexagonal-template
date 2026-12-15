@@ -5,8 +5,11 @@ name: CI
 # docs...) cost far more quota than the compute they use. Three jobs
 # cover everything: Lint (fmt + clippy + docs + licenses, sharing one
 # runner, target dir, and cache), Test, Web (the optional web/ Svelte
-# frontend gate), and Docker (the release-profile build, which also
-# builds web/ inside the image; Test already proves the debug build).
+# frontend gate), and Docker (the release-profile builds, which also
+# build web/ inside the images; Test already proves the debug build).
+# The Docker job also runs the fullstack image: its runtime holds only
+# the binary, so a served frontend there proves the embed happened —
+# a debug binary would read web/dist from disk and prove nothing.
 
 on:
   push:
@@ -155,3 +158,34 @@ jobs:
           # dependency layer reusable until Cargo.lock changes.
           cache-from: type=gha,scope=example
           cache-to: type=gha,mode=max,scope=example
+      - name: Build fullstack image (frontend embedded in the binary)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: docker/fullstack/Dockerfile
+          target: release
+          push: false
+          load: true
+          tags: fullstack:ci
+          cache-from: type=gha,scope=fullstack
+          cache-to: type=gha,mode=max,scope=fullstack
+      - name: Smoke-test the embedded frontend
+        # The runtime image contains no web/dist and no WEB_DIST, so
+        # these responses can only come from assets baked into the
+        # binary at release-build time.
+        run: |
+          docker run -d --name fullstack-ci -p 18080:8080 fullstack:ci
+          trap 'docker rm -f fullstack-ci' EXIT
+          for i in $(seq 1 30); do
+            curl -fsS http://localhost:18080/api/health && break
+            sleep 1
+          done
+          curl -fsS http://localhost:18080/api/health | grep -q '"status":"ok"'
+          index="$(curl -fsS http://localhost:18080/)"
+          echo "$index" | grep -q 'assets/'
+          asset="$(echo "$index" | grep -oE 'assets/[^"]+\.js' | head -n1)"
+          test -n "$asset"
+          curl -fsS "http://localhost:18080/$asset" >/dev/null
+          curl -fsS http://localhost:18080/about | grep -q 'assets/'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:18080/api/nope)" = 404
+          curl -s http://localhost:18080/api/nope | grep -q 'not_found'

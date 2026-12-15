@@ -73,7 +73,7 @@ setup *tools:
     echo "==> ensuring clippy is installed for the default toolchain"
     rustup component add clippy
 
-    if [ -d web ]; then
+    if [ -f web/package.json ]; then
         echo "==> checking bun for the web/ frontend"
         if command -v bun >/dev/null 2>&1; then
             echo "    bun $(bun --version) OK (CI pins 1.4.5)"
@@ -268,11 +268,23 @@ web-fmt:
 web-test:
     cd web && bun run test
 
+# Build the fullstack binary with the frontend embedded: web build
+# first, then the release compile that bakes web/dist into the binary
+# (fullstack-axum). A frontend change means rebuilding the binary.
+build-fullstack: web-build
+    cargo build --release --locked --package fullstack
+
+# Build (as above) and run the embedded fullstack binary on :8080.
+run-fullstack: build-fullstack
+    ./target/release/fullstack
+
 # Full frontend gate; skips cleanly when web/ was deleted (API-only).
+# Guard is on package.json, not the directory: fullstack-axum's
+# build.rs may leave an empty web/dist behind on fresh clones.
 web-ci:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [ ! -d web ]; then
+    if [ ! -f web/package.json ]; then
         echo "web/ not present — API-only project, skipping frontend gate"
         exit 0
     fi

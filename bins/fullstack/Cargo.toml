@@ -1,0 +1,16 @@
+[package]
+name = "fullstack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+fullstack-axum.workspace = true
+spectro.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

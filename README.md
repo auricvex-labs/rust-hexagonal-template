@@ -12,11 +12,13 @@ and the project is API-only.
 |---|---|
 | `crates/domain` | Pure domain: entities, value objects, ports. Depends on nothing. |
 | `crates/application` | Application services and use cases, built on domain ports. |
-| `crates/infrastructure/incoming/http-axum` | Incoming adapter: HTTP API via axum. |
+| `crates/infrastructure/incoming/http-axum` | Incoming adapter: HTTP API via axum, frontend served from disk (`WEB_DIST`). |
+| `crates/infrastructure/incoming/fullstack-axum` | Incoming adapter: same API, frontend embedded in the binary (release builds). |
 | `crates/infrastructure/outgoing/seaorm-postgres` | Outgoing adapter: Postgres persistence via SeaORM. |
 | `crates/shared/migrations` | Database migrations (SeaORM). |
 | `crates/shared/test-support` | Dev-only: throwaway Postgres for DB-backed tests (testcontainers). Never linked into a binary. |
-| `bins/example` | The composition root: the only binary, and the single place where layers are wired together. |
+| `bins/example` | Composition root: API + frontend from disk (`WEB_DIST`). |
+| `bins/fullstack` | Composition root: API + frontend embedded in the binary. Pick one binary, delete the other. |
 | `web/` | Optional frontend: Svelte 5 + Vite + Tailwind, built to static assets the binary serves same-origin. Deletable. |
 
 Dependencies are declared once in the root `Cargo.toml`
@@ -54,11 +56,13 @@ just setup        # toolchains, clippy, sea-orm-cli, bun check
 just ci           # full verification gate: fmt-check, clippy, test, doc, web
 just build        # build the whole workspace
 cargo run -p example   # serves /health on :8080 (wire your adapters there)
+just build-fullstack   # web build + release binary with frontend embedded
 ```
 
-The example binary serves a `/health` route through the incoming adapter;
+Both binaries serve a `/health` route through their incoming adapter;
 construct the outgoing adapters and inject them into the application
-layer to build on it.
+layer to build on it. They differ only in how the frontend ships:
+from disk (`example`) or embedded (`fullstack`) — see Frontend.
 
 ## Frontend (optional)
 
@@ -101,11 +105,30 @@ sets an `httpOnly` session cookie and the browser sends it with every
 secrets in client code or `VITE_*` variables — everything in `web/`
 ships to the browser.
 
-Removing the frontend: delete `web/`, the `web` stage and its
-`COPY`/`ENV` lines in `docker/example/Dockerfile`, the `web` service in
-`docker/example/dev.compose.yml`, and the Web job in CI. `just ci`
-skips the frontend gate automatically when `web/` is absent, and the
-binary runs API-only.
+Embedded option (`fullstack`): the `fullstack-axum` adapter composes
+the same API router with the frontend baked into the binary at
+release-build time (`rust-embed` over `web/dist`; debug builds read
+the folder from disk). `just build-fullstack` runs the web build
+first, then the release compile — build order matters, the embed
+step reads whatever `web/dist` holds at compile time. The result is
+one self-contained binary: no `WEB_DIST`, no dist folder to ship,
+frontend and API versioned atomically, at the cost of the dist size
+added to the binary and a binary rebuild for every frontend change.
+`docker/fullstack/` mirrors this (Bun stage first, runtime image
+holds only the binary, trixie-slim, non-root); CI builds that image
+and smoke-tests it, which proves the embed because the runtime has
+no dist to fall back to. Pick embedded for single-binary deploys;
+pick the disk-served `example` when the frontend should update
+without recompiling Rust. Delete the binary, adapter, and docker
+folder you don't use.
+
+Removing the frontend entirely: delete `web/`, `bins/fullstack`,
+`crates/infrastructure/incoming/fullstack-axum`, `docker/fullstack/`,
+the `web` stage and its `COPY`/`ENV` lines in
+`docker/example/Dockerfile`, the `web` services in the dev compose
+files, and the Web job in CI. `just ci` skips the frontend gate
+automatically when `web/` is absent, and the `example` binary runs
+API-only.
 
 ## Development
 
@@ -120,9 +143,11 @@ binary runs API-only.
 - Files stay at or under 350 code lines. No `unwrap()`, `expect()`,
   `panic!`, or `println!` in production code. Public items must be
   documented. See `AGENTS.md` for the binding rules.
-- Docker: `docker/example/Dockerfile`, build context is always the repo
-  root. `just build` builds the workspace; CI also builds the image,
-  and the Release workflow pushes it to GHCR.
+- Docker: `docker/example/Dockerfile` and `docker/fullstack/Dockerfile`,
+  build context is always the repo root. `just build` builds the
+  workspace; CI builds both images and runs the fullstack one as the
+  embed proof. The Release workflow pushes the `example` image to
+  GHCR; point it at `fullstack` if that is the binary you kept.
 - DB-backed tests run against a real, throwaway Postgres provided by
   `crates/shared/test-support` (dev-dependency only, never in a binary):
   with Docker running they start a shared `postgres:18-alpine`
@@ -163,8 +188,9 @@ spans, server-side request spans are the whole picture.
 Consolidated workflows in `.github/workflows/`, kept few and cached so
 they stay fast and cheap on Actions minutes: CI (Lint = nightly fmt,
 clippy, docs, licenses; Test; Web = svelte-check, lint, vitest,
-licenses, build; Docker with layer cache, building `web/` inside the
-image), Audit (weekly cargo-audit), and Release (manual dispatch, or
+licenses, build; Docker with layer cache, building `web/` inside both
+images and smoke-testing the embedded fullstack one), Audit (weekly
+cargo-audit), and Release (manual dispatch, or
 automatically on `v*` tags — it creates the GitHub Release with the
 binary and pushes the Docker image to GHCR). Dependabot updates cargo,
 bun (`web/`), and GitHub Actions dependencies weekly.

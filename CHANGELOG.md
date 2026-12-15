@@ -23,6 +23,18 @@ How to use this file:
 
 ### Added
 
+- embedded fullstack option: a `fullstack-axum` incoming adapter that
+  composes the http-axum API router with the `web/` frontend baked
+  into the binary at release-build time (`rust-embed` over
+  `web/dist`; debug builds read the folder from disk), a
+  `bins/fullstack` composition root, `docker/fullstack/` (Bun stage
+  first, runtime image holds only the binary), and
+  `just build-fullstack` / `just run-fullstack` with the build order
+  enforced. CI builds the fullstack image and smoke-tests it — the
+  runtime has no dist folder, so a served frontend proves the embed.
+  The disk-served `example` binary remains; pick one and delete the
+  other. See the README Frontend section.
+
 - optional Svelte static frontend in `web/` (Svelte 5 runes, Vite,
   TypeScript strict, Tailwind CSS v4, Bun): built to static assets and
   served same-origin by the binary (`WEB_DIST`, default `web/dist`),

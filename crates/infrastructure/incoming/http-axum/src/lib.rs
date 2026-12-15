@@ -14,6 +14,12 @@
 //! so client-side routes deep-link. Unknown `/api/*` paths always answer
 //! 404 JSON, never the SPA shell. When no built frontend is present the
 //! router runs API-only and says so in the log.
+//!
+//! The one sanctioned adapter-on-adapter composition (AGENTS.md §6):
+//! `fullstack-axum` builds on [`api_router`], [`telemetry_layer`], and
+//! [`not_found`] to serve the same API with the frontend embedded in
+//! the binary instead of read from disk. No other adapter may depend
+//! on this crate.
 
 use std::path::Path;
 
@@ -39,18 +45,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 /// no `index.html`, the router serves the API only: `/` and unknown
 /// routes answer 404 JSON instead of the SPA shell.
 pub fn router(metrics: Option<&Metrics>, web_dist: Option<&Path>) -> Router {
-    let mut layer = TelemetryLayer::new();
-    if let Some(metrics) = metrics {
-        layer = layer.with_metrics(metrics);
-    }
-
-    let api = Router::new()
-        .route("/health", get(health))
-        .route("/api/health", get(api_health))
-        // Unknown API paths are API errors, not SPA routes: they must
-        // never fall through to the index.html fallback below.
-        .route("/api", any(api_not_found))
-        .route("/api/{*rest}", any(api_not_found));
+    let api = api_router();
 
     let app = if let Some(dist) = web_dist.filter(|dist| dist.join("index.html").is_file()) {
         tracing::info!(dist = %dist.display(), "serving web frontend");
@@ -74,10 +69,41 @@ pub fn router(metrics: Option<&Metrics>, web_dist: Option<&Path>) -> Router {
         tracing::warn!(
             "no built web frontend found; serving API only (build it with `just web-build`, or set WEB_DIST)"
         );
-        api.fallback(any(api_not_found))
+        api.fallback(any(not_found))
     };
 
-    app.layer(layer)
+    app.layer(telemetry_layer(metrics))
+}
+
+/// The API routes without any frontend serving: `/health`,
+/// `/api/health`, and 404 JSON for unknown `/api/*` paths.
+///
+/// This is the composition seam for `fullstack-axum` (the AGENTS.md §6
+/// exception): it merges this router with its embedded-asset fallback
+/// so both binaries serve byte-identical API behaviour. Callers add
+/// their own fallback and [`telemetry_layer`].
+pub fn api_router() -> Router {
+    Router::new()
+        .route("/health", get(health))
+        .route("/api/health", get(api_health))
+        // Unknown API paths are API errors, not SPA routes: they must
+        // never fall through to an index.html fallback.
+        .route("/api", any(not_found))
+        .route("/api/{*rest}", any(not_found))
+}
+
+/// Spectro telemetry middleware for the HTTP adapters.
+///
+/// One server span per request, plus duration/active-request metrics
+/// when the composition root passes a metrics handle (`None` in
+/// console-only mode). Shared so `fullstack-axum` instruments
+/// identically.
+pub fn telemetry_layer(metrics: Option<&Metrics>) -> TelemetryLayer {
+    let mut layer = TelemetryLayer::new();
+    if let Some(metrics) = metrics {
+        layer = layer.with_metrics(metrics);
+    }
+    layer
 }
 
 /// Liveness probe: the process is up and serving. Keep it dependency-
@@ -105,15 +131,18 @@ async fn api_health() -> Json<HealthResponse> {
 
 /// JSON error payload for unknown routes.
 #[derive(Debug, Serialize)]
-struct ErrorResponse {
+pub struct ErrorResponse {
     /// Machine-readable error code.
-    error: &'static str,
+    pub error: &'static str,
 }
 
-/// 404 for unknown `/api/*` paths (and, in API-only mode, everything
-/// else). JSON, so API clients and the frontend see a real error
-/// instead of an HTML shell they would try to parse as data.
-async fn api_not_found() -> (StatusCode, Json<ErrorResponse>) {
+/// 404 JSON for unknown routes.
+///
+/// Unknown `/api/*` paths (and, in API-only mode, everything else)
+/// answer JSON, so API clients and the frontend see a real error
+/// instead of an HTML shell they would try to parse as data. Public
+/// for `fullstack-axum`'s API-only fallback (AGENTS.md §6 exception).
+pub async fn not_found() -> (StatusCode, Json<ErrorResponse>) {
     (StatusCode::NOT_FOUND, Json(ErrorResponse { error: "not_found" }))
 }
 

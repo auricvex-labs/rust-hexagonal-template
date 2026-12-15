@@ -50,8 +50,9 @@ Never change `license` or `publish` in any `Cargo.toml`.
     skip with a notice; in CI they must hard-fail, never silently skip.
     See §10.
 11. **The frontend is optional and outside the hexagon.** `web/` (Svelte
-    static, served same-origin by the binary) depends on the HTTP API
-    only; deleting it yields an API-only project. See §11.
+    static, served same-origin by the binary — from disk by `example`,
+    embedded by `fullstack`) depends on the HTTP API only; deleting it
+    yields an API-only project. See §11.
 
 ---
 
@@ -191,8 +192,9 @@ Current layout (new code follows the same placement):
                  ▼                             ▼
  ┌───────────────────────────────┐ ┌────────────────────────────────┐
  │ infrastructure/incoming/*     │ │ infrastructure/outgoing/*      │
- │ driving adapters (http-axum): │ │ driven adapters (seaorm-       │
- │ transport ⇄ DTO ⇄ use case    │ │ postgres): implement ports ⇄ DB│
+ │ driving adapters (http-axum,  │ │ driven adapters (seaorm-       │
+ │ fullstack-axum): transport ⇄  │ │ postgres): implement ports ⇄ DB│
+ │ DTO ⇄ use case                │ │                                │
  └───────────────┬───────────────┘ └───────────────┬────────────────┘
                  ▼                                 ▼
         ┌──────────────────────────────────────────────────┐
@@ -218,7 +220,13 @@ the outside.
    unavoidable). Never on infrastructure.
 3. Adapters depend on `application`/`domain` — never on each other. An
    incoming adapter must not call an outgoing adapter directly; it goes
-   through use cases and ports.
+   through use cases and ports. **One named exception:**
+   `fullstack-axum` composes `http-axum`'s API router, telemetry
+   layer, and 404 handler with its embedded-asset fallback, and adds
+   nothing else — no routes of its own. That composition is the only
+   adapter-on-adapter dependency allowed; it exists so the disk-served
+   and embedded binaries serve byte-identical API behaviour instead of
+   duplicating routes.
 4. **Ports are owned by the inside.** Traits for persistence live in
    `domain/repositories` (all other outward interactions in `domain/ports`
    — see *Ports vs. repositories* below); the domain states what it
@@ -302,7 +310,7 @@ Where new work goes:
 | Other outward contract (mail, queue, …)     | trait in `domain/ports`                             |
 | Implementation of a port                    | new/existing crate under `infrastructure/outgoing/` |
 | New user-facing capability                  | use case in `application/use_cases` + DTO           |
-| Endpoint                                    | `infrastructure/incoming/http-axum`                 |
+| Endpoint                                    | `infrastructure/incoming/http-axum` (fullstack-axum inherits it) |
 | Schema change                               | new migration in `shared/migrations` (never edit an applied migration) |
 | DB-backed integration test                  | `tests/` of the adapter/migrations crate, Postgres via `shared/test-support` (§10) |
 | New external technology                     | new crate under the matching `infrastructure/` side |
@@ -470,13 +478,18 @@ the SQL, constraints, and migration behaviour are the thing under test.
 
 `web/` is a Svelte 5 (runes) + Vite + TypeScript (strict) + Tailwind CSS
 v4 single-page app, built to static assets and served same-origin by the
-binary through the http-axum adapter. It is **outside the hexagon**: it
-depends on the HTTP API only, and the domain/application crates never
-know it exists. Deleting `web/` (plus the Docker web stage, the compose
-web service, and the CI Web job) yields an API-only project; `just ci`
-skips the frontend gate when `web/` is absent, and the binary logs
-API-only mode when no built dist is found (`WEB_DIST`, default
-`web/dist`).
+binary. Two serving shapes, one API: `bins/example` over the http-axum
+adapter reads the built dist from disk (`WEB_DIST`, default
+`web/dist`); `bins/fullstack` over the fullstack-axum adapter embeds
+`web/dist` in the binary at release-build time (`rust-embed`; debug
+builds read the folder from disk). Pick one binary and delete the
+other with its adapter/docker folder. It is **outside the hexagon**:
+it depends on the HTTP API only, and the domain/application crates
+never know it exists. Deleting `web/` (plus the fullstack
+binary/adapter/docker folder, the Docker web stage, the compose web
+services, and the CI Web job) yields an API-only project; `just ci`
+skips the frontend gate when `web/package.json` is absent, and both
+binaries log API-only mode when no built/embedded frontend is found.
 
 Rules:
 
@@ -507,6 +520,14 @@ Rules:
 - **Routing stays minimal** until it earns more: the history route map
   in `App.svelte` first, a router library only when nested layouts or
   params demand it.
+- **Embedded builds are ordered.** The embed step reads `web/dist` at
+  compile time, so the frontend build always runs first
+  (`just build-fullstack`, the `docker/fullstack` Bun stage, CI's
+  fullstack image smoke test). A release binary compiled against a
+  stale or empty dist serves stale or no frontend — that is a build
+  bug, not a runtime mode. `fullstack-axum`'s `build.rs` only
+  guarantees the directory exists so fresh clones compile; it never
+  builds the frontend.
 
 ---
 

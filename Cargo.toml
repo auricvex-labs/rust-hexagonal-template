@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["bins/example", "crates/application", "crates/domain", "crates/infrastructure/incoming/http-axum", "crates/infrastructure/outgoing/seaorm-postgres", "crates/shared/migrations", "crates/shared/test-support"]
+members = ["bins/example", "bins/fullstack", "crates/application", "crates/domain", "crates/infrastructure/incoming/fullstack-axum", "crates/infrastructure/incoming/http-axum", "crates/infrastructure/outgoing/seaorm-postgres", "crates/shared/migrations", "crates/shared/test-support"]
 
 [workspace.package]
 version = "0.1.0"
@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 application = { path = "crates/application" }
 domain = { path = "crates/domain" }
+fullstack-axum = { path = "crates/infrastructure/incoming/fullstack-axum" }
 http-axum = { path = "crates/infrastructure/incoming/http-axum" }
 migrations = { path = "crates/shared/migrations" }
 seaorm-postgres = { path = "crates/infrastructure/outgoing/seaorm-postgres" }
@@ -22,6 +23,12 @@ axum = "0.8"
 # Dev-only (via crates/shared/test-support, itself only a dev-dependency):
 # generates the random per-container test Postgres password.
 rand = "0.10"
+# Embeds web/dist into the fullstack binary at release-build time
+# (fullstack-axum incoming adapter). interpolate-folder-path lets the
+# derive point at the workspace web/dist via $CARGO_MANIFEST_DIR;
+# mime-guess stores each asset's content type. Debug builds read the
+# folder from disk instead of embedding (no debug-embed feature).
+rust-embed = { version = "8.14", features = ["interpolate-folder-path", "mime-guess"] }
 sea-orm = { version = "2.0.0", features = ["macros", "runtime-tokio-rustls", "sqlx-postgres"] }
 sea-orm-migration = { version = "2.0.0", features = ["runtime-tokio-rustls", "sqlx-postgres"] }
 serde = { version = "1.0", features = ["derive"] }

@@ -1,5 +1,7 @@
-//! Example composition root — the template's only binary, and the single
-//! place where the hexagonal layers are wired together and started.
+//! Example composition root — wires the hexagonal layers together and
+//! serves the API plus the optional `web/` frontend from disk
+//! (`WEB_DIST`). The embedded alternative is `bins/fullstack`; pick
+//! one binary and delete the other (README, Frontend section).
 //!
 //! Observability is spectro: traces, logs, and metrics via OTLP, set up
 //! here before anything else logs. With no `OTEL_EXPORTER_OTLP_ENDPOINT`
