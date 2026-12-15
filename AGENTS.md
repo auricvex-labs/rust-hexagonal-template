@@ -49,6 +49,9 @@ Never change `license` or `publish` in any `Cargo.toml`.
     testcontainers `postgres:18-alpine`. Locally without Docker they may
     skip with a notice; in CI they must hard-fail, never silently skip.
     See §10.
+11. **The frontend is optional and outside the hexagon.** `web/` (Svelte
+    static, served same-origin by the binary) depends on the HTTP API
+    only; deleting it yields an API-only project. See §11.
 
 ---
 
@@ -304,6 +307,7 @@ Where new work goes:
 | DB-backed integration test                  | `tests/` of the adapter/migrations crate, Postgres via `shared/test-support` (§10) |
 | New external technology                     | new crate under the matching `infrastructure/` side |
 | Container images / dev stack for `bins/x`   | `docker/x/` — created only if needed (§9)           |
+| Frontend page / API call                    | `web/src/lib/pages/` + route map in `web/src/App.svelte`; typed client in `web/src/lib/api.ts` (§11) |
 
 ## 7. Naming conventions: names encode the architecture
 
@@ -462,11 +466,55 @@ the SQL, constraints, and migration behaviour are the thing under test.
 
 ---
 
+## 11. Frontend: optional Svelte static app in `web/`
+
+`web/` is a Svelte 5 (runes) + Vite + TypeScript (strict) + Tailwind CSS
+v4 single-page app, built to static assets and served same-origin by the
+binary through the http-axum adapter. It is **outside the hexagon**: it
+depends on the HTTP API only, and the domain/application crates never
+know it exists. Deleting `web/` (plus the Docker web stage, the compose
+web service, and the CI Web job) yields an API-only project; `just ci`
+skips the frontend gate when `web/` is absent, and the binary logs
+API-only mode when no built dist is found (`WEB_DIST`, default
+`web/dist`).
+
+Rules:
+
+- **Same-origin, relative paths.** Client code calls `/api/...` only —
+  never an absolute API origin. Vite proxies `/api` and `/health` to the
+  Rust binary in development (`API_PROXY_TARGET`); Axum serves both in
+  production. No CORS, no BFF, no token handling in client code: auth is
+  an `httpOnly` session cookie the server sets.
+- **No secrets client-side.** Everything in `web/` ships to the browser,
+  including `VITE_*` variables. Secrets stay in server environment.
+- **Contract types are mirrored by hand.** `web/src/lib/api.ts` types
+  mirror the http-axum transport payloads; changing an endpoint shape
+  means updating both sides in the same commit. Drift is a review
+  concern — there is no codegen to catch it.
+- **Unknown `/api/*` is 404 JSON, never the SPA shell.** The fallback to
+  `index.html` is for client routes only; keep that boundary intact when
+  adding routes on either side.
+- **Mobile-first, semantic tokens.** Layouts start from the phone width;
+  components consume the design tokens in `web/src/app.css`
+  (`bg-background`, `text-muted-foreground`, …), never raw colors.
+  Dark mode is the `.dark` class on `<html>`.
+- **Same discipline as Rust.** Files stay ≤ 350 lines, `just web-ci`
+  (svelte-check strict, prettier + eslint warnings-fatal, vitest,
+  licence allowlist, production build) is the gate, `bun.lock` is
+  committed and installs are `--frozen-lockfile`, and new dependencies
+  need the same justification as §8. Bun is pinned (CI, Docker stage,
+  `just setup` check) — bump the pins together.
+- **Routing stays minimal** until it earns more: the history route map
+  in `App.svelte` first, a router library only when nested layouts or
+  params demand it.
+
+---
+
 ## Definition of done
 
 Before you report a task complete, all of the following are true:
 
-- [ ] `just ci` passes end-to-end (fmt-check, clippy, test, doc).
+- [ ] `just ci` passes end-to-end (fmt-check, clippy, test, doc, web).
 - [ ] No `.rs` file exceeds 350 code lines (§2 check command is silent).
 - [ ] Architecture boundaries hold: inward crates know nothing of adapters;
       no transport or ORM types leaked past their boundary.

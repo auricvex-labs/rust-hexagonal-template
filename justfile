@@ -73,6 +73,18 @@ setup *tools:
     echo "==> ensuring clippy is installed for the default toolchain"
     rustup component add clippy
 
+    if [ -d web ]; then
+        echo "==> checking bun for the web/ frontend"
+        if command -v bun >/dev/null 2>&1; then
+            echo "    bun $(bun --version) OK (CI pins 1.4.5)"
+        else
+            echo "error: bun is required for web/ but not installed. install it from https://bun.sh, e.g.:" >&2
+            echo "    curl -fsSL https://bun.sh/install | bash" >&2
+            echo "    (or delete web/ for an API-only project)" >&2
+            exit 1
+        fi
+    fi
+
     # sea-orm-cli generates the entities in crates/infrastructure/outgoing/
     # seaorm-postgres; keep its major version aligned with the workspace's
     # sea-orm dependency (^2.0).
@@ -221,10 +233,61 @@ mutants *args:
     fi
     exec cargo mutants --workspace --all-features {{args}}
 
+# ── Frontend (web/, optional) ────────────────────────────────────────────────
+#
+# Svelte static app served same-origin by the Rust binary. Deleting web/
+# makes the project API-only: web-ci (and therefore `just ci`) skips
+# itself, and the binary logs API-only mode at startup.
+
+# Install web dependencies from the committed lockfile.
+web-setup:
+    cd web && bun install --frozen-lockfile
+
+# Vite dev server on :5173, proxying /api and /health to the Rust binary
+# on :8080 (run `cargo run -p example` in another terminal).
+web-dev:
+    cd web && bun run dev
+
+# Production build into web/dist, which the binary serves via WEB_DIST.
+web-build:
+    cd web && bun run build
+
+# Type-check the frontend (svelte-check, strict).
+web-check:
+    cd web && bun run check
+
+# Lint the frontend (prettier + eslint, warnings fatal).
+web-lint:
+    cd web && bun run lint
+
+# Format the frontend with prettier.
+web-fmt:
+    cd web && bun run format
+
+# Run frontend unit tests (vitest).
+web-test:
+    cd web && bun run test
+
+# Full frontend gate; skips cleanly when web/ was deleted (API-only).
+web-ci:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [ ! -d web ]; then
+        echo "web/ not present — API-only project, skipping frontend gate"
+        exit 0
+    fi
+    cd web
+    bun install --frozen-lockfile
+    bun run check
+    bun run lint
+    bun run test
+    bun run licenses
+    bun run build
+
 # ── Aggregates ───────────────────────────────────────────────────────────────
 
 # Full verification gate: what CI would run. Everything must pass.
-ci: fmt-check clippy test doc
+ci: fmt-check clippy test doc web-ci
 
 # Auto-fix everything fixable: clippy suggestions, then formatting last.
 fix: clippy-fix fmt
@@ -235,6 +298,7 @@ fix: clippy-fix fmt
 clean:
     cargo clean
     @rm -f rustc-ice-*.txt
+    @rm -rf web/dist
 
 # ── Diagnostics ──────────────────────────────────────────────────────────────
 
@@ -260,4 +324,5 @@ info:
         echo "nightly fmt policy: MISSING — run: rustup toolchain install {{nightly}} --component rustfmt"; \
     fi
     @echo
+    @if command -v bun >/dev/null 2>&1; then echo "bun:      $(bun --version) (CI pins 1.4.5)"; else echo "bun:      not installed (needed only for web/)"; fi
     @echo "MSRV is 1.100 (clippy.toml); the full fmt policy requires '{{nightly}}' rustfmt."

@@ -8,6 +8,7 @@
 //! telemetry init exits 2 rather than serving without observability.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use spectro::{Config, Guard};
@@ -38,8 +39,10 @@ async fn main() -> ExitCode {
 
     // Replace this wiring with your own: construct the outgoing adapters
     // (e.g. `seaorm-postgres`), inject them into the application layer,
-    // and serve traffic through the incoming adapter (`http-axum`).
-    let app = http_axum::router(guard.metrics());
+    // and serve traffic through the incoming adapter (`http-axum`). The
+    // optional web frontend is served from the same origin when built.
+    let web_dist = web_dist();
+    let app = http_axum::router(guard.metrics(), Some(&web_dist));
     tracing::info!(%addr, "listening");
 
     let serve_result = axum::serve(listener, app).with_graceful_shutdown(shutdown_signal()).await;
@@ -88,6 +91,13 @@ fn init_telemetry() -> Result<Guard, ExitCode> {
             eprintln!("error: could not initialise telemetry: {error}");
             ExitCode::from(2)
         })
+}
+
+/// The built web frontend directory: `WEB_DIST` when set (the Docker
+/// image sets it), else `web/dist` relative to the working directory.
+/// Missing output is not fatal — the router logs it and serves API only.
+fn web_dist() -> PathBuf {
+    std::env::var_os("WEB_DIST").map_or_else(|| PathBuf::from("web/dist"), PathBuf::from)
 }
 
 /// The listen port: `PORT` when set (most platforms inject it), else 8080,

@@ -2,7 +2,9 @@
 
 A Rust workspace template implementing hexagonal architecture (ports and
 adapters), on Rust edition 2024. The domain stays pure, adapters implement
-ports, and only the binaries wire everything together.
+ports, and only the binaries wire everything together. An optional Svelte
+static frontend in `web/` is served same-origin by the binary; delete it
+and the project is API-only.
 
 ## Layout
 
@@ -15,6 +17,7 @@ ports, and only the binaries wire everything together.
 | `crates/shared/migrations` | Database migrations (SeaORM). |
 | `crates/shared/test-support` | Dev-only: throwaway Postgres for DB-backed tests (testcontainers). Never linked into a binary. |
 | `bins/example` | The composition root: the only binary, and the single place where layers are wired together. |
+| `web/` | Optional frontend: Svelte 5 + Vite + Tailwind, built to static assets the binary serves same-origin. Deletable. |
 
 Dependencies are declared once in the root `Cargo.toml`
 `[workspace.dependencies]` and inherited by member crates. Features are
@@ -26,6 +29,7 @@ configured there only.
 - Nightly toolchain with rustfmt, for formatting (`rustfmt.toml` enables
   unstable options)
 - [`just`](https://github.com/casey/just) — the task runner
+- [Bun](https://bun.sh) 1.4.5+ — only for the optional `web/` frontend
 - Docker — only for the DB-backed tests, and only if you don't set
   `TEST_DATABASE_URL` (see Development)
 
@@ -46,8 +50,8 @@ the template, not your project.
 git clone https://github.com/auricvex-labs/rust-hexagonal-template.git
 cd rust-hexagonal-template
 
-just setup        # toolchains, clippy, sea-orm-cli
-just ci           # full verification gate: fmt-check, clippy, test, doc
+just setup        # toolchains, clippy, sea-orm-cli, bun check
+just ci           # full verification gate: fmt-check, clippy, test, doc, web
 just build        # build the whole workspace
 cargo run -p example   # serves /health on :8080 (wire your adapters there)
 ```
@@ -56,10 +60,59 @@ The example binary serves a `/health` route through the incoming adapter;
 construct the outgoing adapters and inject them into the application
 layer to build on it.
 
+## Frontend (optional)
+
+`web/` is a Svelte 5 (runes) + Vite + TypeScript + Tailwind CSS v4
+single-page app, built to static assets and served by the Rust binary
+from the same origin — no separate frontend deploy, no CORS, no BFF.
+API routes live under `/api`; every other path falls back to
+`index.html` so client routes deep-link, while unknown `/api/*` paths
+answer 404 JSON. The example app has two views (Home, About) with
+minimal history routing and a status card that calls `GET /api/health`
+through the typed client in `web/src/lib/api.ts`.
+
+Development, two terminals:
+
+```bash
+cargo run -p example   # Rust API on :8080
+just web-dev           # Vite on :5173, proxying /api and /health to :8080
+```
+
+Open <http://localhost:5173>. The proxy target is `API_PROXY_TARGET`
+(default `http://localhost:8080`); the dev compose stack sets it to the
+app service and serves the UI on :5173 too. Client code always uses
+relative `/api/...` paths, in dev and production alike.
+
+Production: `just web-build` writes `web/dist`; the binary serves it
+when `WEB_DIST` points at it (default `web/dist` relative to the
+working directory; the Docker image builds the frontend in its Bun
+stage and sets `WEB_DIST=/app/web/dist`). Hashed assets under `/assets`
+are cached immutably, `index.html` revalidates. If no built frontend is
+found, the binary logs a warning and serves API-only — `/` 404s,
+`/api/health` still answers.
+
+Adding a page: create `web/src/lib/pages/<Name>.svelte`, register it in
+the route map in `web/src/App.svelte`, link to it. Adding an API call:
+add the endpoint in the http-axum adapter, then a typed function in
+`web/src/lib/api.ts` mirroring the payload type by hand — update both
+sides in the same commit. Auth fits the same-origin shape: the server
+sets an `httpOnly` session cookie and the browser sends it with every
+`/api` call; there is no token handling in client code. Never put
+secrets in client code or `VITE_*` variables — everything in `web/`
+ships to the browser.
+
+Removing the frontend: delete `web/`, the `web` stage and its
+`COPY`/`ENV` lines in `docker/example/Dockerfile`, the `web` service in
+`docker/example/dev.compose.yml`, and the Web job in CI. `just ci`
+skips the frontend gate automatically when `web/` is absent, and the
+binary runs API-only.
+
 ## Development
 
 - `just ci` is the gate: formatting (nightly rustfmt), clippy (pedantic,
-  deny-level), tests, and docs. Everything must pass.
+  deny-level), tests, docs, and the web gate (`just web-ci`: svelte-check,
+  prettier + eslint, vitest, licence check, production build; skipped
+  when `web/` is deleted). Everything must pass.
 - `just audit` — audit dependencies against the RustSec advisory DB.
 - `just licenses` — check dependency licenses against `deny.toml`
   (cargo-deny). New dependencies must pass it; see `AGENTS.md` §8.
@@ -102,16 +155,19 @@ cargo run -p example
 Domain and application crates never depend on spectro — observability
 lives in the composition root and infrastructure adapters. A failed
 telemetry init exits 2 rather than serving without observability.
+Browser telemetry is deliberately not wired: the frontend sends no
+spans, server-side request spans are the whole picture.
 
 ## CI
 
 Consolidated workflows in `.github/workflows/`, kept few and cached so
 they stay fast and cheap on Actions minutes: CI (Lint = nightly fmt,
-clippy, docs, licenses; Test; Docker with layer cache), Audit (weekly
-cargo-audit), and Release (manual dispatch, or automatically on `v*`
-tags — it creates the GitHub Release with the binary and pushes the
-Docker image to GHCR). Dependabot updates cargo and GitHub Actions
-dependencies weekly.
+clippy, docs, licenses; Test; Web = svelte-check, lint, vitest,
+licenses, build; Docker with layer cache, building `web/` inside the
+image), Audit (weekly cargo-audit), and Release (manual dispatch, or
+automatically on `v*` tags — it creates the GitHub Release with the
+binary and pushes the Docker image to GHCR). Dependabot updates cargo,
+bun (`web/`), and GitHub Actions dependencies weekly.
 
 ## Changelog
 

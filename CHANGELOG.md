@@ -23,6 +23,18 @@ How to use this file:
 
 ### Added
 
+- optional Svelte static frontend in `web/` (Svelte 5 runes, Vite,
+  TypeScript strict, Tailwind CSS v4, Bun): built to static assets and
+  served same-origin by the binary (`WEB_DIST`, default `web/dist`),
+  with SPA deep-link fallback, immutable caching for hashed assets,
+  unknown `/api/*` answering 404 JSON, and API-only mode with a clear
+  log line when no build is present. Includes a two-view example app
+  with a typed API client calling the new `GET /api/health` JSON
+  endpoint, Vite dev proxy, `just web-*` recipes folded into `just ci`
+  (skipped when `web/` is deleted), a Bun stage in the Docker image, a
+  dev compose web service, and a CI Web job. Delete `web/` for an
+  API-only project; see the README Frontend section.
+
 - testcontainers-backed database tests: a dev-only
   `crates/shared/test-support` crate resolves a throwaway Postgres
   (`TEST_DATABASE_URL` when set, otherwise a shared
@@ -56,6 +68,11 @@ How to use this file:
   Check/Test/Build/Docs workflows.
 
 ### Fixed
+
+- Docker release image runtime base moved to `debian:trixie-slim`: the
+  pinned Rust build image now links a newer glibc than bookworm ships,
+  so the container exited immediately with a missing GLIBC symbol. CI
+  only built the image, never ran it; the frontend work ran it.
 
 - Updated `serde_json` to 1.0.157, fixing RUSTSEC-2026-0649,
   RUSTSEC-2026-0650, and RUSTSEC-2026-0659; updated `serde` off the

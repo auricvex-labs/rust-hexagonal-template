@@ -7,7 +7,7 @@
 #              baked in — compose bind-mounts the repository at /app.
 #   - release: production image (the default target). Multi-stage build with
 #              cargo-chef for dependency layer caching, non-root runtime on
-#              debian:bookworm-slim.
+#              debian:trixie-slim.
 #
 # Template convention: one folder per binary under docker/, named after the
 # binary in bins/. To add another binary, copy this folder to docker/<name>/
@@ -18,6 +18,9 @@
 # keeps cargo-chef/cargo-watch installable, whose dependencies require a
 # newer rustc than older MSRVs did.
 ARG RUST_VERSION=1.100
+# Bun version for the web/ frontend stage; keep in sync with the CI Web
+# job pin (oven-sh/setup-bun) so local, CI, and image builds match.
+ARG BUN_VERSION=1.4.5
 
 # ── dev ──────────────────────────────────────────────────────────────────────
 
@@ -30,6 +33,20 @@ WORKDIR /app
 # the port mapping in dev.compose.yml.
 EXPOSE 8080
 CMD ["cargo", "watch", "-x", "run -p example"]
+
+# ── web ──────────────────────────────────────────────────────────────────────
+
+# Builds the optional Svelte frontend in web/ into static assets. The
+# release stage copies dist/ in and points WEB_DIST at it, so one image
+# serves UI and API same-origin. Deleting web/ for an API-only project
+# means deleting this stage plus its COPY/ENV lines in release below.
+FROM oven/bun:${BUN_VERSION} AS web
+WORKDIR /app/web
+# Manifests first: the install layer caches until the lockfile changes.
+COPY web/package.json web/bun.lock ./
+RUN bun install --frozen-lockfile
+COPY web/ ./
+RUN bun run build
 
 # ── release ──────────────────────────────────────────────────────────────────
 
@@ -50,14 +67,16 @@ COPY . .
 # --locked keeps the build reproducible against the committed Cargo.lock.
 RUN cargo build --release --locked --package example
 
-# Minimal runtime: glibc matches the rust build image (bookworm); TLS root
+# Minimal runtime: glibc matches the rust build image (trixie); TLS root
 # certificates for outgoing HTTPS via rustls-native-certs.
-FROM debian:bookworm-slim AS release
+FROM debian:trixie-slim AS release
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --create-home app
 COPY --from=builder /app/target/release/example /usr/local/bin/example
+COPY --from=web /app/web/dist /app/web/dist
+ENV WEB_DIST=/app/web/dist
 USER app
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/example"]

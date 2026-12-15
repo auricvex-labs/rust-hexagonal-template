@@ -60,7 +60,27 @@ services:
       postgres:
         condition: service_healthy
 
+  web:
+    # Vite dev server for web/, proxying /api and /health to the app
+    # service (API_PROXY_TARGET). Source is the same bind mount; a
+    # named volume shadows node_modules so container and host installs
+    # never mix. Delete this service with web/ for API-only projects.
+    image: oven/bun:1.4.5
+    restart: unless-stopped
+    working_dir: /app/web
+    command: sh -c "bun install --frozen-lockfile && bun run dev"
+    environment:
+      API_PROXY_TARGET: http://app:8080
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../..:/app
+      - web-node-modules:/app/web/node_modules
+    depends_on:
+      - app
+
 volumes:
   postgres-data:
   cargo-target:
   cargo-registry:
+  web-node-modules:

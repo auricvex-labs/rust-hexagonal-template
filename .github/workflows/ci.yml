@@ -4,8 +4,9 @@ name: CI
 # per job rounded up to the minute, so many tiny jobs (fmt, licenses,
 # docs...) cost far more quota than the compute they use. Three jobs
 # cover everything: Lint (fmt + clippy + docs + licenses, sharing one
-# runner, target dir, and cache), Test, and Docker (the release-profile
-# build; Test already proves the debug build).
+# runner, target dir, and cache), Test, Web (the optional web/ Svelte
+# frontend gate), and Docker (the release-profile build, which also
+# builds web/ inside the image; Test already proves the debug build).
 
 on:
   push:
@@ -89,6 +90,51 @@ jobs:
       # that cannot start a hard failure instead of a silent skip.
       - name: Run tests
         run: cargo test --workspace --all-features --locked
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install bun (pinned — local, CI, and image must match)
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      # Cache the bun install cache (downloaded tarballs), not
+      # node_modules: install relinks locally and never serves a stale
+      # tree. PRs restore read-only; only main saves.
+      - name: Restore bun install cache
+        id: bun-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+      - name: Install dependencies
+        # --frozen-lockfile fails loudly when bun.lock does not match
+        # package.json, so a stale lockfile cannot reach the gate.
+        run: bun install --frozen-lockfile
+      - name: Save bun install cache (main only)
+        if: github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+      - name: Check (svelte-check, strict)
+        run: bun run check
+      - name: Lint (prettier + eslint, warnings fatal)
+        run: bun run lint
+      - name: Unit tests (vitest)
+        run: bun run test
+      - name: Dependency licences (allowlist, unknown fails)
+        run: bun run licenses
+      - name: Build (vite production bundle)
+        run: bun run build
 
   docker:
     name: Docker

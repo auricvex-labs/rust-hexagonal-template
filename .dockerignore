@@ -19,3 +19,8 @@ rustc-ice-*.txt
 
 # Container definitions are never needed inside an image
 docker
+
+# Web frontend artifacts: the image builds web/ itself in its Bun stage,
+# so host node_modules/dist must never enter the context.
+web/node_modules
+web/dist

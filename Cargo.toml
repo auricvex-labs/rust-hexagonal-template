@@ -42,6 +42,9 @@ testcontainers = { version = "0.28", default-features = false }
 thiserror = "2.0"
 tokio = { version = "1.53", features = ["macros", "net", "rt-multi-thread", "signal", "sync"] }
 tower = { version = "0.5", features = ["util"] }
+# Static file serving for the optional web/ frontend (ServeDir/ServeFile
+# plus cache-header layers) in the http-axum incoming adapter.
+tower-http = { version = "0.6", features = ["fs", "set-header"] }
 tracing = "0.1"
 
 [workspace.lints.clippy]
