@@ -44,7 +44,7 @@ tokio = { version = "1.53", features = ["macros", "net", "rt-multi-thread", "sig
 tower = { version = "0.5", features = ["util"] }
 # Static file serving for the optional web/ frontend (ServeDir/ServeFile
 # plus cache-header layers) in the http-axum incoming adapter.
-tower-http = { version = "0.6", features = ["fs", "set-header"] }
+tower-http = { version = "0.7", features = ["fs", "set-header"] }
 tracing = "0.1"
 
 [workspace.lints.clippy]
