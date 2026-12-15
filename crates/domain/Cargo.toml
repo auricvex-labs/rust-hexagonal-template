@@ -5,10 +5,10 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
-# The domain stays dependency-poor by design (see the crate docs): one macro
-# crate for object-safe ports, one for typed errors. Nothing else, ever.
+# The domain stays dependency-poor by design (see the crate docs): one
+# crate for typed errors. Nothing else, ever. Object-safe ports return
+# domain::future::BoxFuture instead of using async fn, so no macro crate.
 [dependencies]
-async-trait.workspace = true
 thiserror.workspace = true
 
 [lints]

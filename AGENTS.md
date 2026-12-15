@@ -27,7 +27,9 @@ Never change `license` or `publish` in any `Cargo.toml`.
    genuinely hard to judge from the code itself. See §5.
 6. **Hexagonal architecture is mandatory.** Dependencies point inward;
    `domain` depends on nothing; adapters implement ports; `bins/*` is the only
-   place that wires things together. See §6.
+   place that wires things together. Async port methods return
+   `domain::future::BoxFuture`, never `async fn`, and there is no direct
+   `async-trait` dependency. See §6.
 7. **Names encode the architecture.** Every type carries its role's suffix —
    `UserEntity`, `MoneyVo`, `UserRepository`, `RegisterUserUseCase`,
    `UserDto` — so the layer is visible from the name alone. See §7.
@@ -263,6 +265,29 @@ Litmus tests:
 Never invent a third home for contracts (`gateways/`, `providers/`,
 `services/` in an adapter, …), never merge the two folders, and never move
 one side's traits into the other to "simplify".
+
+### Async ports: `BoxFuture`, never `async fn` or `async-trait`
+
+Port and repository traits are object-safe by design — use cases hold them
+as `Arc<dyn Port>` so the composition root can swap adapters and tests can
+inject fakes. Native `async fn` in a trait is not object-safe, so async
+port methods return `domain::future::BoxFuture<'a, T>`. The lifetime is
+explicit when borrowed arguments must be tied to `&self`, and elided
+(`BoxFuture<'_, T>`) otherwise — pedantic clippy denies elidable explicit
+lifetimes, so do not fight it with `#[allow]` for style consistency:
+
+```rust
+fn find_by_email<'a>(
+    &'a self,
+    email: &'a EmailVo,
+) -> BoxFuture<'a, Result<Option<UserEntity>, UserRepositoryError>>;
+```
+
+Implementors wrap their async block explicitly —
+`Box::pin(async move { ... })` — with no helper macro. `BoxFuture` is
+`Send` but deliberately not `Sync`. Do not add a direct `async-trait`
+dependency; the only `#[async_trait]` attributes allowed are the ones
+SeaORM's migration traits require, via its own re-export.
 
 Where new work goes:
 

@@ -43,6 +43,14 @@ How to use this file:
 
 ### Changed
 
+- Removed the direct `async-trait` dependency: port and repository traits
+  now return `domain::future::BoxFuture` instead of using `async fn`,
+  staying object-safe (`Arc<dyn Port>`) without a
+  macro crate. Implementors wrap their async block in
+  `Box::pin(async move { ... })`. The SeaORM migration traits still use
+  SeaORM's own `async_trait` re-export, so it remains a transitive
+  dependency only.
+
 - Consolidated GitHub workflows into one cached CI workflow (Lint, Test,
   Docker) plus weekly Audit and Release, replacing the per-stage
   Check/Test/Build/Docs workflows.

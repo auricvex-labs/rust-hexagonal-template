@@ -2,8 +2,9 @@
 //!
 //! This crate is the innermost layer of the application and must not depend
 //! on any other workspace crate. Its external dependencies are kept near
-//! zero: `async-trait` (for object-safe ports) and `thiserror` (for error
-//! derive) only — no frameworks, no I/O, no async runtime.
+//! zero: `thiserror` (for error derive) only — no frameworks, no I/O, no
+//! async runtime. Object-safe ports return [`future::BoxFuture`] instead
+//! of using `async fn`, so no macro dependency is needed either.
 //!
 //! The `User` aggregate is the template's reference vertical slice; follow
 //! its seams when adding a new concept.
@@ -12,6 +13,8 @@
 pub mod entities;
 /// Error types shared across the domain layer.
 pub mod errors;
+/// The boxed future returned by object-safe port traits.
+pub mod future;
 /// Port interfaces for outward capabilities other than persistence.
 pub mod ports;
 /// Repository interfaces for persisting and retrieving aggregates.
