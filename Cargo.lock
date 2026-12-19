@@ -3717,9 +3717,9 @@ dependencies = [
 
 [[package]]
 name = "spectro"
-version = "0.4.0"
+version = "0.4.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a24a655f35613846117eeb07cdb0fc1429530b8ac30fabe8af07f5df9be751e5"
+checksum = "cd3ef9c2b79918d5b5924cf72ac39b83dfc061a97fffcc92e06c41e1a8b09b36"
 dependencies = [
  "async-trait",
  "axum",
